@@ -4,6 +4,7 @@ import PollCard from '../components/PollCard';
 import { db } from '../lib/firebase';
 import { collection, query, where, getDocs, orderBy, updateDoc, doc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { Edit2 } from 'lucide-react';
 
 const CreatedPolls = () => {
     const navigate = useNavigate();
@@ -28,7 +29,10 @@ const CreatedPolls = () => {
             // Sort client-side to avoid needing a composite index
             pollsData.sort((a, b) => b.createdAt?.seconds - a.createdAt?.seconds);
 
-            setPolls(pollsData);
+            // Filter out published polls (keep only drafts or undefined status)
+            const draftPolls = pollsData.filter(poll => poll.status !== 'published');
+
+            setPolls(draftPolls);
         } catch (error) {
             console.error("Error fetching created polls:", error);
         }
@@ -47,7 +51,8 @@ const CreatedPolls = () => {
             await updateDoc(pollRef, { status: 'published' });
 
             // Update local state
-            setPolls(polls.map(p => p.id === pollId ? { ...p, status: 'published' } : p));
+            // Remove from list since it is now published
+            setPolls(polls.filter(p => p.id !== pollId));
         } catch (error) {
             console.error("Error publishing poll:", error);
             alert("Failed to publish poll.");
@@ -83,24 +88,8 @@ const CreatedPolls = () => {
                                 actionLabel={poll.status === 'published' ? 'Published' : 'Publish Poll'}
                                 disabled={poll.status === 'published'}
                                 onVote={() => handlePublish(poll.id)}
+                                onEdit={() => navigate(`/create?edit=${poll.id}`)}
                             />
-                            {/* Status Badge */}
-                            <div style={{
-                                position: 'absolute',
-                                top: '1rem',
-                                right: '1rem',
-                                background: poll.status === 'published' ? '#dcfce7' : '#f1f5f9',
-                                color: poll.status === 'published' ? '#166534' : '#64748b',
-                                padding: '0.25rem 0.75rem',
-                                borderRadius: '99px',
-                                fontSize: '0.75rem',
-                                fontWeight: '600',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.05em',
-                                zIndex: 10
-                            }}>
-                                {poll.status === 'published' ? 'Public' : 'Draft'}
-                            </div>
                         </div>
                     ))}
                 </div>

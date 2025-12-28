@@ -2,34 +2,77 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PollCard from '../components/PollCard';
 import { db } from '../lib/firebase';
-import { collection, query, orderBy, onSnapshot, where } from 'firebase/firestore';
+import { collection, query, orderBy, getDocs, where, limit, startAfter } from 'firebase/firestore';
 
 const PublicPolls = () => {
     const navigate = useNavigate();
     const [polls, setPolls] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [lastVisible, setLastVisible] = useState(null);
+    const [hasMore, setHasMore] = useState(true);
+    const POLLS_PER_PAGE = 10;
+
+    const fetchPolls = async (isInitial = true) => {
+        try {
+            if (isInitial) setLoading(true);
+            else setLoadingMore(true);
+
+            let q;
+            if (isInitial) {
+                q = query(
+                    collection(db, "polls"),
+                    where("status", "==", "published"),
+                    orderBy("createdAt", "desc"),
+                    limit(POLLS_PER_PAGE)
+                );
+            } else {
+                q = query(
+                    collection(db, "polls"),
+                    where("status", "==", "published"),
+                    orderBy("createdAt", "desc"),
+                    startAfter(lastVisible),
+                    limit(POLLS_PER_PAGE)
+                );
+            }
+
+            const snapshot = await getDocs(q);
+
+            // Check if we have loaded all polls
+            setHasMore(!snapshot.empty && snapshot.docs.length === POLLS_PER_PAGE);
+
+            if (!snapshot.empty) {
+                setLastVisible(snapshot.docs[snapshot.docs.length - 1]);
+                const newPolls = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                }));
+
+                if (isInitial) {
+                    setPolls(newPolls);
+                } else {
+                    setPolls(prev => [...prev, ...newPolls]);
+                }
+            } else if (isInitial) {
+                setPolls([]);
+            }
+        } catch (error) {
+            console.error("Error fetching polls:", error);
+            // If error is due to missing index, it will still log clearly in console
+        }
+        setLoading(false);
+        setLoadingMore(false);
+    };
 
     useEffect(() => {
-        // Real-time listener for PUBLIC polls only
-        const q = query(
-            collection(db, "polls"),
-            where("status", "==", "published"),
-            orderBy("createdAt", "desc")
-        );
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            const pollsData = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            }));
-            setPolls(pollsData);
-            setLoading(false);
-        }, (error) => {
-            console.error("Error fetching polls:", error);
-            setLoading(false);
-        });
-
-        return () => unsubscribe();
+        fetchPolls(true);
     }, []);
+
+    const handleLoadMore = () => {
+        if (!loadingMore && hasMore) {
+            fetchPolls(false);
+        }
+    };
 
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading polls...</div>;
@@ -54,6 +97,19 @@ const PublicPolls = () => {
                             onVote={() => navigate(`/poll/${poll.id}`)}
                         />
                     ))}
+
+                    {hasMore && (
+                        <div style={{ textAlign: 'center', marginTop: '1rem' }}>
+                            <button
+                                className="btn"
+                                onClick={handleLoadMore}
+                                disabled={loadingMore}
+                                style={{ background: 'white', border: '1px solid var(--border)' }}
+                            >
+                                {loadingMore ? 'Loading...' : 'Load More Polls'}
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

@@ -1,18 +1,57 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, X, ListPlus } from 'lucide-react';
 import { db } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 
 const CreatePoll = () => {
     const navigate = useNavigate();
     const { currentUser } = useAuth();
+    const [searchParams] = useSearchParams();
+    const editId = searchParams.get('edit');
+
+    // State initialization
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [options, setOptions] = useState([]);
     const [currentOption, setCurrentOption] = useState('');
     const [loading, setLoading] = useState(false);
+    const [fetching, setFetching] = useState(!!editId);
+
+    useEffect(() => {
+        if (!editId || !currentUser) return;
+
+        const fetchPoll = async () => {
+            try {
+                const docRef = doc(db, "polls", editId);
+                const docSnap = await getDoc(docRef);
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    if (data.creatorId !== currentUser.uid) {
+                        alert("You can only edit your own polls.");
+                        navigate('/created');
+                        return;
+                    }
+                    if (data.status === 'published') {
+                        alert("Cannot edit published polls.");
+                        navigate('/published');
+                        return;
+                    }
+                    setTitle(data.title);
+                    setDescription(data.description);
+                    setOptions(data.options || []);
+                } else {
+                    alert("Poll not found");
+                    navigate('/created');
+                }
+            } catch (error) {
+                console.error("Error fetching poll:", error);
+            }
+            setFetching(false);
+        };
+        fetchPoll();
+    }, [editId, currentUser, navigate]);
 
     // Drag and Drop Logic (Simplified for brevity, reusing existing state)
     const [draggedItemIndex, setDraggedItemIndex] = useState(null);
@@ -51,28 +90,40 @@ const CreatePoll = () => {
 
         setLoading(true);
         try {
-            // Prepare poll data
             const pollData = {
                 title,
                 description,
                 options: options.map(opt => ({
                     id: opt.id,
                     text: opt.text,
-                    voteCount: 0
+                    voteCount: opt.voteCount || 0
                 })),
                 creatorId: currentUser.uid,
                 creatorName: currentUser.displayName || 'Anonymous',
                 creatorPhoto: currentUser.photoURL || null,
-                createdAt: serverTimestamp(),
-                totalVotes: 0,
-                status: 'draft' // Initial status
+                totalVotes: editId ? undefined : 0, // Don't reset votes on edit (though drafts usually have 0)
+                status: 'draft',
+                updatedAt: serverTimestamp()
             };
 
-            await addDoc(collection(db, "polls"), pollData);
+            if (editId) {
+                // Update existing
+                const pollRef = doc(db, "polls", editId);
+                // Remove undefined fields
+                if (pollData.totalVotes === undefined) delete pollData.totalVotes;
+
+                await updateDoc(pollRef, pollData);
+            } else {
+                // Create new
+                pollData.createdAt = serverTimestamp();
+                pollData.totalVotes = 0;
+                await addDoc(collection(db, "polls"), pollData);
+            }
+
             navigate('/created');
         } catch (error) {
-            console.error("Error creating poll: ", error);
-            alert("Failed to create poll. See console for details.");
+            console.error("Error saving poll: ", error);
+            alert("Failed to save poll.");
         }
         setLoading(false);
     };
@@ -85,12 +136,14 @@ const CreatePoll = () => {
         );
     }
 
+    if (fetching) return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading poll details...</div>;
+
     return (
         <div style={{ maxWidth: '800px', margin: '0 auto' }}>
             <div style={{ marginBottom: '2rem' }}>
                 <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <ListPlus size={32} color="var(--primary)" />
-                    Create New Poll
+                    {editId ? 'Edit Poll' : 'Create New Poll'}
                 </h1>
                 <p style={{ color: 'var(--text-muted)' }}>Set up your poll questions and options.</p>
             </div>
@@ -221,7 +274,7 @@ const CreatePoll = () => {
                                 cursor: (!isValid || loading) ? 'not-allowed' : 'pointer'
                             }}
                         >
-                            {loading ? 'Creating...' : 'Create Poll'}
+                            {loading ? 'Saving...' : (editId ? 'Save Changes' : 'Create Poll')}
                         </button>
                     </div>
                 </form>

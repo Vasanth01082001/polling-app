@@ -97,6 +97,7 @@ const VotedPolls = () => {
                             votes={poll.totalVotes || 0}
                             creatorName={poll.creatorName}
                             onVote={() => navigate(`/poll/${poll.id}`)}
+                            actionLabel="View"
                         />
                     ))}
                 </div>
